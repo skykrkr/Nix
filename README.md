@@ -5,6 +5,7 @@
 > 空无一物，只剩你需要的。
 
 [安装包](https://github.com/skykrkr/Nix/releases) ·
+[在线体验](https://nix.namezx.com/) ·
 [在线自测页](https://skykrkr.github.io/Nix/) ·
 [更新日志](CHANGELOG.md) ·
 [隐私说明](PRIVACY.md)
@@ -13,15 +14,17 @@
 
 - **设计画布** — 位置按设计坐标保存，换分辨率 / 多屏 / 改窗口大小都不漂移
 - **拖拽定位** — Pointer Events + 指针捕获，松手零跳变；把手贴底翻上、空间不足收进内部
-- **搜索栏** — pill 形半透明，宽高圆角透明度可调，支持 Bing / Google / Baidu / DuckDuckGo / Sogou
-- **时间组件** — 可拖拽，字号、字重、颜色、透明度可调
+- **搜索栏** — pill 形半透明，宽高圆角透明度可调，支持 Bing / Google / Baidu / Sogou
+- **时间组件** — 可拖拽，字号、字重、颜色、透明度可调；可开关显示**秒 / 日期 / 农历**（默认全关）
 - **尺寸与对齐** — 组件整体大小 60–180%，全局缩放 60–160%，整体 / 组件中轴线吸附（默认关）
 - **单项还原** — 每个可调项独立还原，另有「还原全部默认」
 - **背景** — 默认渐变流动，可上传图片 / GIF / 视频，存 IndexedDB；背景音量默认 100%
 - **模板** — 只保存组件参数 + 背景 + 音量，切换不覆盖搜索引擎与全局缩放
 - **设置面板** — 二级折叠，滑块实时生效
 
-纯原生，零依赖，打包约 17 KB。
+纯原生，零依赖，打包约 21 KB。
+
+**在线体验：** <https://nix.namezx.com/> —— 网页版，手机也能开；想看作「第一次打开」的样子，打开 <https://nix.namezx.com/?fresh=1>（会清空本站本地存储后重载）。
 
 ## 安装
 
@@ -49,15 +52,18 @@ extension/    扩展源码，唯一编辑源
 demo/         与 extension 同源的三件套，可直接用浏览器打开
 docs/         GitHub Pages 在线自测页（由 tools/sync.py 生成）
 reports/      历史压测报告
+nix-selftest/ 本地测试台（自测页 + 压力/内存/尺寸页），三件套由 sync.py 同步
 tools/        sync.py — 同步与一致性校验
 ```
 
+> 仓库里**不再提交**安装包 `extension.zip`；安装包统一在 [Releases](https://github.com/skykrkr/Nix/releases) 提供。
+
 ## 同步与校验
 
-`docs/` 与 `demo/` 都是 `extension/` 的派生物，不要直接编辑：
+`docs/`、`demo/`、`nix-selftest/` 的页面文件都是 `extension/` 的派生物，不要直接编辑：
 
 ```bash
-python3 tools/sync.py          # 重新生成 docs/ 与 demo/
+python3 tools/sync.py          # 重新生成 docs/、demo/、nix-selftest/
 python3 tools/sync.py --check  # 只校验，不一致返回非零
 ```
 

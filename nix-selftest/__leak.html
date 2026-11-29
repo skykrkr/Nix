@@ -1,0 +1,26 @@
+<!doctype html><html><head><meta charset="utf-8"><title>leak</title><style>html,body{margin:0}#f{border:0;display:block}</style></head><body>
+<iframe id="f" width="1280" height="800"></iframe><script>
+'use strict';
+const F=document.getElementById('f');const out={batches:[]};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));const raf=()=>new Promise(r=>requestAnimationFrame(r));
+async function raf2(){await raf();await raf()}
+function W(){return F.contentWindow}function D(){return F.contentDocument}
+function el(s){return D().querySelector(s)}
+function mem(){try{const m=W().performance.memory;return Math.round(m.usedJSHeapSize/1024)}catch(e){return -1}}
+function PE(t,o){return new (W().PointerEvent)(t,Object.assign({bubbles:true,pointerId:3,isPrimary:true,button:0,buttons:1},o))}
+async function drag(dx,dy,n){const e=el('#search-bar'),b=e.querySelector('.drag-btn');const br=b.getBoundingClientRect();
+  const px=br.left+br.width/2,py=br.top+br.height/2;
+  b.dispatchEvent(PE('pointerdown',{clientX:px,clientY:py}));
+  for(let i=1;i<=n;i++)D().dispatchEvent(PE('pointermove',{clientX:px+dx*i/n,clientY:py+dy*i/n}));
+  D().dispatchEvent(PE('pointerup',{clientX:px+dx,clientY:py+dy}))}
+(async function(){
+  try{
+    try{localStorage.clear()}catch(e){}
+    await new Promise(r=>{F.onload=r;F.src='/index.html?ts='+Date.now()});await sleep(300);await raf2();
+    out.start=mem();
+    for(let b=1;b<=6;b++){for(let i=0;i<200;i++)await drag((i%2?1:-1)*10,6,3);await sleep(150);out.batches.push({batch:b,heapKB:mem()})}
+    out.end=mem();
+  }catch(e){out.error=String(e)}
+  await fetch('/leak',{method:'POST',body:JSON.stringify(out)});document.title='LEAK DONE';
+})();
+</script></body></html>

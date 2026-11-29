@@ -1,0 +1,98 @@
+<!doctype html><html><head><meta charset="utf-8"><title>stress</title>
+<style>html,body{margin:0;background:#111}#f{border:0;display:block}</style></head><body>
+<iframe id="f" width="1280" height="800"></iframe>
+<script>
+'use strict';
+const F=document.getElementById('f');const out={};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const now=()=>performance.now();
+const raf=()=>new Promise(r=>requestAnimationFrame(r));
+async function raf2(){await raf();await raf();}
+function W(){return F.contentWindow}function D(){return F.contentDocument}
+function el(s){return D().querySelector(s)}function rect(s){return el(s).getBoundingClientRect()}
+const f2=n=>Math.round(n*100)/100;
+function mem(){try{const m=W().performance.memory;return{used:m.usedJSHeapSize,total:m.totalJSHeapSize}}catch(e){return null}}
+function vw(){return W().innerWidth}function vh(){return W().innerHeight}
+function inside(r,s){s=s||1;return r.left>=-s&&r.top>=-s&&r.right<=vw()+s&&r.bottom<=vh()+s}
+async function boot(w,h,fresh){
+  F.style.width=w+'px';F.style.height=h+'px';
+  if(fresh){try{localStorage.clear()}catch(e){}try{F.src='about:blank'}catch(e){}await new Promise(r=>{const t=setTimeout(r,700);F.onload=()=>{clearTimeout(t);r()}});
+    await new Promise(res=>{const rq=indexedDB.deleteDatabase('ntp-bg-store');rq.onsuccess=rq.onerror=rq.onblocked=()=>res();setTimeout(res,900)})}
+  await new Promise(r=>{const t=setTimeout(r,9000);F.onload=()=>{clearTimeout(t);r()};F.src='/index.html?ts='+Date.now()+Math.random()});
+  await sleep(60);await raf2();
+}
+function PE(t,o){return new (W().PointerEvent)(t,Object.assign({bubbles:true,pointerId:3,isPrimary:true,button:0,buttons:1},o))}
+function EV(t){return new (W().Event)(t,{bubbles:true})}
+async function drag(sel,dx,dy,n){
+  n=n||10;const e=el(sel),b=e.querySelector('.drag-btn')||e;const br=b.getBoundingClientRect();
+  const px=br.left+br.width/2,py=br.top+br.height/2;
+  b.dispatchEvent(PE('pointerdown',{clientX:px,clientY:py}));
+  for(let i=1;i<=n;i++)D().dispatchEvent(PE('pointermove',{clientX:px+dx*i/n,clientY:py+dy*i/n}));
+  D().dispatchEvent(PE('pointerup',{clientX:px+dx,clientY:py+dy}));
+}
+function mkCanvas(w,h){const c=D().createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');
+  const g=x.createLinearGradient(0,0,w,h);g.addColorStop(0,'#123');g.addColorStop(1,'#2b1');x.fillStyle=g;x.fillRect(0,0,w,h);
+  for(let i=0;i<30;i++){x.fillStyle='rgba(255,255,255,'+(0.03+Math.random()*0.05)+')';x.beginPath();x.arc(Math.random()*w,Math.random()*h,Math.min(w,h)*0.06,0,6.3);x.fill()}
+  return c}
+async function addBg(w,h){
+  const c=mkCanvas(w,h);const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',0.85));
+  const f=new (W().File)([blob],'s_'+w+'x'+h+'.jpg',{type:'image/jpeg'});
+  const dt=new (W().DataTransfer)();dt.items.add(f);
+  const inp=el('#bgc input[type=file]');inp.files=dt.files;
+  const prev=localStorage.getItem('ntp_active_bg');const t0=now();
+  inp.dispatchEvent(EV('change'));
+  for(let i=0;i<300;i++){const v=localStorage.getItem('ntp_active_bg');if(v&&v!==prev)return{t:now()-t0,id:v};await sleep(20)}
+  return{t:-1};
+}
+(async function(){
+  try{
+    await boot(1280,800,true);
+    out.upload=[];
+    for(const s of [[1920,1080],[3840,2160],[7680,4320]])out.upload.push(await addBg(s[0],s[1]));
+    /* instrument blob URL lifecycle */
+    const U=W().URL;const origC=U.createObjectURL,origR=U.revokeObjectURL;out.urls={created:0,revoked:0};
+    U.createObjectURL=function(b){out.urls.created++;return origC.call(U,b)};
+    U.revokeObjectURL=function(u){out.urls.revoked++;return origR.call(U,u)};
+    const heap0=mem();const items=D().querySelectorAll('.bg-item');out.switch=[];
+    for(let i=0;i<40;i++){
+      const it=items[i%items.length];const t0=now();
+      it.click();await raf2();
+      out.switch.push(f2(now()-t0));
+    }
+    out.heapAfterSwitch={before:heap0,after:mem()};
+    const st=out.switch.slice().sort((a,b)=>a-b);
+    out.switchStats={n:st.length,avg:f2(st.reduce((a,b)=>a+b,0)/st.length),p95:f2(st[Math.floor(st.length*0.95)]),max:f2(st[st.length-1])};
+
+    /* 200 次拖拽 */
+    const m1=mem();const t1=now();
+    for(let i=0;i<200;i++)await drag('#search-bar',(i%2?1:-1)*8,(i%3-1)*5,4);
+    out.drag200={ms:f2(now()-t1),heapBefore:m1,heapAfter:mem()};
+
+    /* 100 次连续 resize，检查 NaN / 越界 */
+    let bad=0,nan=0;const t2=now();
+    for(let i=0;i<100;i++){
+      F.style.width=(320+((i*137)%3600))+'px';F.style.height=(240+((i*89)%1800))+'px';
+      await raf();
+      const s=el('#search-bar').style.transform+el('#clock').style.transform;
+      if(/NaN/.test(s))nan++;
+      if(!inside(rect('#search-bar'),2)||!inside(rect('#clock'),2))bad++;
+    }
+    out.resize100={ms:f2(now()-t2),nan:nan,outside:bad};
+
+    /* 极端视口 */
+    out.viewports=[];
+    for(const v of [[5120,1440],[800,3000],[2560,600],[320,240]]){
+      F.style.width=v[0]+'px';F.style.height=v[1]+'px';await sleep(160);await raf2();
+      const r=rect('#search-bar');
+      out.viewports.push({vp:v.join('x'),w:f2(r.width),cx:f2(r.left+r.width/2),cy:f2(r.top+r.height/2),inside:inside(r,1)});
+    }
+    /* 恢复后清空背景 */
+    F.style.width='1280px';F.style.height='800px';await sleep(150);await raf2();
+    const dels=D().querySelectorAll('.bg-del').length;
+    for(let i=0;i<dels;i++){const b=D().querySelector('.bg-del');if(b){b.click();await sleep(120)}}
+    out.afterDelete={heap:mem(),active:localStorage.getItem('ntp_active_bg'),items:D().querySelectorAll('.bg-item').length,urls:out.urls};
+  }catch(e){out.error=String(e&&e.stack||e)}
+  await fetch('/stress',{method:'POST',body:JSON.stringify(out)});
+  document.title='STRESS DONE';
+})();
+</script></body></html>

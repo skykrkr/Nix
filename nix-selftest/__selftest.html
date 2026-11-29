@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>Nix selftest v2</title>
+<style>html,body{margin:0;background:#0b0d12;color:#cfd7e6;font:12px/1.5 monospace}#f{border:0;display:block;position:absolute;left:0;top:0}</style>
+</head><body>
+<iframe id="f" width="1280" height="800"></iframe>
+<script>
+'use strict';
+const F=document.getElementById('f');const R=[];let ROUND=0;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const now=()=>performance.now();
+const raf=()=>new Promise(r=>requestAnimationFrame(r));
+async function raf2(){await raf();await raf();}
+function W(){return F.contentWindow}function D(){return F.contentDocument}
+function el(s){return D().querySelector(s)}
+function rect(s){return el(s).getBoundingClientRect()}
+const f2=n=>Math.round(n*100)/100;
+function rec(n,ok,d){R.push({round:ROUND,name:n,ok:ok,detail:d})}
+function obs(n,d){R.push({round:ROUND,name:n,ok:null,detail:d})}
+function st(){try{return JSON.parse(localStorage.getItem('ntp_state')||'{}')}catch(e){return{}}}
+function mem(){try{const m=W().performance.memory;return m?{used:m.usedJSHeapSize,total:m.totalJSHeapSize}:null}catch(e){return null}}
+async function waitFor(fn,ms){const t=now();ms=ms||5000;while(now()-t<ms){let v;try{v=fn()}catch(e){v=null}if(v)return v;await sleep(20)}return null}
+function idbClear(){return new Promise(res=>{let d=false;const fin=()=>{if(!d){d=true;res()}};
+  try{const rq=indexedDB.deleteDatabase('ntp-bg-store');rq.onsuccess=fin;rq.onerror=fin;rq.onblocked=fin}catch(e){fin()}setTimeout(fin,1200)})}
+async function boot(w,h,fresh){
+  F.style.width=w+'px';F.style.height=h+'px';
+  if(fresh!==false){try{localStorage.clear()}catch(e){}try{F.src='about:blank'}catch(e){}
+    await new Promise(r=>{const t=setTimeout(r,700);F.onload=()=>{clearTimeout(t);r()}});
+    await idbClear();}
+  await new Promise(r=>{const t=setTimeout(r,9000);F.onload=()=>{clearTimeout(t);r()};F.src='/index.html?ts='+Date.now()+'-'+Math.random().toString(36).slice(2)});
+  await sleep(50);await raf2();
+}
+function PE(t,o){return new (W().PointerEvent)(t,Object.assign({bubbles:true,pointerId:77,isPrimary:true,button:0,buttons:1},o))}
+function EV(t){return new (W().Event)(t,{bubbles:true})}
+function vw(){return W().innerWidth}function vh(){return W().innerHeight}
+function inside(r,slack){slack=slack||1;return r.left>=-slack&&r.top>=-slack&&r.right<=vw()+slack&&r.bottom<=vh()+slack}
+function centerPx(sel){const r=rect(sel);return{x:r.left+r.width/2,y:r.top+r.height/2}}
+function setVal(s,v){const x=el(s);x.value=v;x.dispatchEvent(EV('input'))}
+function setCheck(s,v){const x=el(s);x.checked=v;x.dispatchEvent(EV('change'))}
+async function drag(sel,dx,dy,steps){
+  steps=steps||20;
+  const e=el(sel),btn=e.querySelector('.drag-btn')||e;const br=btn.getBoundingClientRect();
+  const px=br.left+br.width/2,py=br.top+br.height/2;
+  const r0=e.getBoundingClientRect();const c0={x:r0.left+r0.width/2,y:r0.top+r0.height/2};
+  const hs=[],ls=[];
+  btn.dispatchEvent(PE('pointerdown',{clientX:px,clientY:py}));
+  for(let i=1;i<=steps;i++){
+    const a=now();
+    D().dispatchEvent(PE('pointermove',{clientX:px+dx*i/steps,clientY:py+dy*i/steps}));
+    const b=now();e.getBoundingClientRect();const c=now();
+    hs.push(b-a);ls.push(c-b);
+  }
+  const guide=el('#snap-guide').classList.contains('on');
+  D().dispatchEvent(PE('pointerup',{clientX:px+dx,clientY:py+dy}));
+  const r1=e.getBoundingClientRect();const c1={x:r1.left+r1.width/2,y:r1.top+r1.height/2};
+  const avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
+  return{dx:f2(c1.x-c0.x),dy:f2(c1.y-c0.y),hAvg:f2(avg(hs)),hMax:f2(Math.max.apply(null,hs)),lAvg:f2(avg(ls)),lMax:f2(Math.max.apply(null,ls)),
+    over:hs.filter((h,i)=>h+ls[i]>16.7).length,steps:steps,guide:guide};
+}
+async function dragSmooth(sel,dx,dy,frames){
+  const e=el(sel),btn=e.querySelector('.drag-btn')||e;const br=btn.getBoundingClientRect();
+  const px=br.left+br.width/2,py=br.top+br.height/2;
+  const ts=[];let prev=0;
+  btn.dispatchEvent(PE('pointerdown',{clientX:px,clientY:py}));
+  for(let i=1;i<=frames;i++){
+    await new Promise(res=>requestAnimationFrame(t=>{if(prev)ts.push(t-prev);prev=t;
+      D().dispatchEvent(PE('pointermove',{clientX:px+dx*i/frames,clientY:py+dy*i/frames}));res()}));
+  }
+  D().dispatchEvent(PE('pointerup',{clientX:px+dx,clientY:py+dy}));
+  const sorted=ts.slice().sort((a,b)=>a-b);
+  const avg=ts.reduce((a,b)=>a+b,0)/ts.length;
+  return{frames:frames,avg:f2(avg),p95:f2(sorted[Math.floor(sorted.length*0.95)]||0),max:f2(Math.max.apply(null,ts)),over20:ts.filter(t=>t>20).length};
+}
+/* ── 1 布局 / 拖拽 / 钳制 / 把手 ── */
+async function tBase(){
+  await boot(1280,800);
+  const c=rect('#clock'),s=rect('#search-bar');
+  rec('布局-时钟水平居中',Math.abs(c.left+c.width/2-640)<1.5,f2(c.left+c.width/2));
+  rec('布局-搜索栏水平居中',Math.abs(s.left+s.width/2-640)<1.5,f2(s.left+s.width/2));
+  rec('布局-时钟在搜索栏上方',c.bottom<=s.top+1,{clockBottom:f2(c.bottom),barTop:f2(s.top)});
+  rec('布局-transform无NaN',!/NaN/.test(el('#clock').style.transform+el('#search-bar').style.transform),el('#clock').style.transform);
+  const nav=W().performance.getEntriesByType('navigation')[0]||{};
+  const fp=(W().performance.getEntriesByName('first-paint')[0]||{}).startTime||0;
+  obs('布局-加载耗时ms',{dcl:f2(nav.domContentLoadedEventEnd||0),load:f2(nav.loadEventEnd||0),firstPaint:f2(fp)});
+
+  const d1=await drag('#clock',-40,-30,20);
+  rec('拖拽-时钟零跳变',Math.abs(d1.dx+40)<=0.6&&Math.abs(d1.dy+30)<=0.6,{dx:d1.dx,dy:d1.dy});
+  const d2=await drag('#search-bar',70,50,20);
+  rec('拖拽-搜索栏零跳变',Math.abs(d2.dx-70)<=0.6&&Math.abs(d2.dy-50)<=0.6,{dx:d2.dx,dy:d2.dy});
+  const sm=await dragSmooth('#search-bar',-60,20,40);
+  rec('拖拽-帧间隔正常',sm.over20<=2,sm);
+  obs('拖拽-单次开销ms',{clockAvgHandler:d1.hAvg,clockMaxHandler:d1.hMax,clockAvgLayout:d1.lAvg,clockOver16:d1.over+'/'+d1.steps,
+    barAvgHandler:d2.hAvg,barMaxHandler:d2.hMax,barAvgLayout:d2.lAvg,barOver16:d2.over+'/'+d2.steps});
+  const S=st();
+  rec('拖拽-落点已持久化',S.searchBar!=null,{posX:S.searchBar&&f2(S.searchBar.posX),posY:S.searchBar&&f2(S.searchBar.posY)});
+
+  const a=await drag('#search-bar',4000,4000,10);const ra=rect('#search-bar');
+  rec('钳制-右下不出界',inside(ra),{l:f2(ra.left),t:f2(ra.top),r:f2(ra.right),b:f2(ra.bottom)});
+  await drag('#search-bar',-4000,-4000,10);const rb=rect('#search-bar');
+  rec('钳制-左上不出界',inside(rb),{l:f2(rb.left),t:f2(rb.top)});
+  await drag('#clock',0,3000,10);
+  rec('把手-贴底翻到上方',el('#clock').classList.contains('handle-top'),el('#clock').className);
+  await drag('#clock',0,-3000,10);
+  rec('把手-贴顶保持下方',!el('#clock').classList.contains('handle-top')&&inside(rect('#clock')),{cls:el('#clock').className,t:f2(rect('#clock').top)});
+  await drag('#clock',0,120,10);
+  rec('把手-中部恢复默认',!el('#clock').classList.contains('handle-top')&&!el('#clock').classList.contains('handle-in'),el('#clock').className);
+
+  /* 手机默认值（功能回归：390 宽下必须是移动端那一套） */
+  await boot(390,844);
+  const mc=rect('#clock'),ms=rect('#search-bar');
+  const mfs=parseFloat(W().getComputedStyle(D().querySelector('.clock-inner')).fontSize);
+  rec('手机-时钟默认字号56',Math.abs(mfs-56)<=1,{fs:mfs});
+  rec('手机-搜索栏默认350x44',Math.abs(ms.width-350)<=2&&Math.abs(ms.height-44)<=2,{w:f2(ms.width),h:f2(ms.height)});
+  rec('手机-不出横向裁切',ms.left>=-1&&ms.right<=vw()+1,{l:f2(ms.left),r:f2(ms.right),vw:vw()});
+  await boot(1280,800);
+
+  /* 长时拖拽稳定性 */
+  const m0=mem();
+  for(let k=0;k<10;k++){await drag('#search-bar',(k%2?1:-1)*30,10,10)}
+  obs('拖拽-100次后堆内存',{before:m0,after:mem()});
+
+  /* 组件本身高于视口：把手收进内部 */
+  await boot(320,240,true);
+  setVal('#csz',200);setVal('#csc',180);await sleep(700);
+  await boot(320,240,false);
+  const hb=el('#clock').querySelector('.drag-btn').getBoundingClientRect();
+  rec('把手-组件超视口时收进内部',el('#clock').classList.contains('handle-in'),{cls:el('#clock').className,h:f2(rect('#clock').height),vp:vw()+'x'+vh(),handleTop:f2(hb.top),handleBottom:f2(hb.bottom),handleInside:inside(hb,0)});
+  await boot(1280,800,true);
+}
+/* ── 2 吸附 ── */
+async function tSnap(){
+  await boot(1280,800);
+  const c0=centerPx('#search-bar');
+  await drag('#search-bar',645-c0.x,0,8);
+  rec('吸附-关闭时不吸',Math.abs(centerPx('#search-bar').x-645)<1.2,{center:f2(centerPx('#search-bar').x)});
+  setCheck('#snapx',true);
+  const r=rect('#search-bar');
+  const d1=await drag('#search-bar',645-(r.left+r.width/2),0,8);
+  const c1=centerPx('#search-bar').x;
+  rec('吸附-整体中轴',Math.abs(c1-640)<0.8,{center:f2(c1)});
+  rec('吸附-参考线显示',d1.guide===true,{guide:d1.guide});
+  setCheck('#snapx',false);setCheck('#snapp',true);
+  const cc=centerPx('#clock').x;
+  const r2=rect('#search-bar');
+  await drag('#search-bar',(cc+6)-(r2.left+r2.width/2),0,8);
+  rec('吸附-组件中轴',Math.abs(centerPx('#search-bar').x-cc)<0.8,{bar:f2(centerPx('#search-bar').x),clock:f2(cc)});
+  setCheck('#snapp',false);
+  const r3=rect('#search-bar');
+  await drag('#search-bar',(cc+6)-(r3.left+r3.width/2),0,8);
+  rec('吸附-全关后回到自由',Math.abs(centerPx('#search-bar').x-(cc+6))<1.2,{center:f2(centerPx('#search-bar').x)});
+  setCheck('#snapx',true);
+  await drag('#search-bar',200,0,6);
+  rec('吸附-远处不误吸',Math.abs(centerPx('#search-bar').x-640)>20,{center:f2(centerPx('#search-bar').x)});
+}
+/* ── 3 面板 ── */
+async function tPanel(){
+  await boot(1280,800);
+  setVal('#sw',700);setVal('#sh',64);
+  const row=[].slice.call(D().querySelectorAll('#sc .setting-row')).filter(x=>{const l=x.querySelector('label');return l&&l.textContent.trim()==='宽度'})[0];
+  rec('面板-单项还原按钮存在',!!row&&!!row.querySelector('.reset-one'),row?row.querySelector('.reset-one').outerHTML.slice(0,90):'no row');
+  if(row&&row.querySelector('.reset-one'))row.querySelector('.reset-one').click();
+  await raf2();
+  rec('单项还原-宽度回默认',+el('#sw').value===520&&Math.abs(rect('#search-bar').width-520)<1,{slider:+el('#sw').value,rectW:f2(rect('#search-bar').width)});
+  rec('单项还原-不影响高度',+el('#sh').value===64,{h:+el('#sh').value});
+  setVal('#sw',700);setVal('#sr',10);
+  el('#reset-search').click();await raf2();
+  rec('还原全部-搜索栏',+el('#sw').value===520&&+el('#sr').value===50,{w:+el('#sw').value,r:+el('#sr').value});
+  setVal('#csz',150);setVal('#co',60);
+  el('#reset-clock').click();await raf2();
+  rec('还原全部-时间',+el('#csz').value===100&&+el('#co').value===100,{size:+el('#csz').value,op:+el('#co').value});
+
+  setVal('#sw',700);setVal('#gsc',130);
+  el('#tpl-name').value='T1';el('#tpl-save').click();await sleep(60);
+  rec('模板-保存成功',D().querySelectorAll('.tpl-item').length===1,D().querySelectorAll('.tpl-item').length);
+  setVal('#sw',400);el('#engine-select').value='bing';el('#engine-select').dispatchEvent(EV('change'));
+  D().querySelector('.tpl-item').click();await raf2();
+  rec('模板-套用恢复宽度',+el('#sw').value===700,{w:+el('#sw').value});
+  rec('模板-不覆盖搜索引擎',el('#engine-select').value==='bing',{engine:el('#engine-select').value});
+  rec('模板-不覆盖全局缩放',+el('#gsc').value===130,{gs:+el('#gsc').value});
+  const tp=JSON.parse(localStorage.getItem('ntp_templates')||'[]')[0]||{};
+  rec('模板-只存约定字段',Object.keys(tp).sort().join(',')==='backgroundId,clock,name,searchBar,videoVolume',Object.keys(tp).join(','));
+  D().querySelector('.tpl-del').click();await sleep(60);
+  rec('模板-删除',D().querySelectorAll('.tpl-item').length===0,D().querySelectorAll('.tpl-item').length);
+}
+/* ── 4 音量 ── */
+async function tVolume(){
+  await boot(1280,800,true);
+  rec('音量-新装默认100',el('#vol').value==='100',{vol:el('#vol').value,state:st().videoVolume});
+  const s=st();s.videoVolume=0;delete s.volDef100;
+  localStorage.setItem('ntp_state',JSON.stringify(s));
+  await boot(1280,800,false);
+  rec('音量-旧数据0一次性升到100',el('#vol').value==='100',{vol:el('#vol').value,saved:JSON.parse(localStorage.getItem('ntp_state')||'{}').videoVolume});
+  const s2=JSON.parse(localStorage.getItem('ntp_state')||'{}');s2.videoVolume=0;s2.volDef100=true;
+  localStorage.setItem('ntp_state',JSON.stringify(s2));
+  await boot(1280,800,false);
+  rec('音量-手动0不被顶回',el('#vol').value==='0',{vol:el('#vol').value});
+  el('#vol').value=55;el('#vol').dispatchEvent(EV('input'));
+  await sleep(700);
+  rec('音量-滑杆可调并保存',+el('#vol').value===55&&st().videoVolume===55,{vol:el('#vol').value,saved:st().videoVolume});
+}
+/* ── 5 缩放 / 分辨率 / 极端 ── */
+function designT(){const d=st().design||{w:1280,h:800};const raw=Math.min(vw()/d.w,vh()/d.h);const sc=raw*(st().globalScale||1);return{s:sc,ox:(vw()-d.w*sc)/2,oy:(vh()-d.h*sc)/2,d:d}}
+async function tScale(){
+  await boot(1280,800);
+  const w0=rect('#search-bar').width;
+  setVal('#gsc',130);await raf2();
+  const w1=rect('#search-bar').width;
+  rec('全局缩放-130%',Math.abs(w1/w0-1.3)<0.015,{w0:f2(w0),w1:f2(w1),ratio:f2(w1/w0)});
+  setVal('#ssc',150);await raf2();
+  const w2=rect('#search-bar').width;
+  rec('组件大小-150%',Math.abs(w2/w1-1.5)<0.02,{w1:f2(w1),w2:f2(w2),ratio:f2(w2/w1)});
+  setVal('#ssc',100);setVal('#gsc',100);await raf2();
+
+  const cases=[[1920,1080],[3440,1440],[1080,2400],[320,240],[3840,2160],[2560,1080]];
+  const rows=[];
+  for(const c of cases){
+    F.style.width=c[0]+'px';F.style.height=c[1]+'px';await sleep(150);await raf2();
+    const t=designT();const r=rect('#search-bar');
+    rows.push({size:c[0]+'x'+c[1],w:f2(r.width),expectW:f2(520*t.s),s:f2(t.s),letterbox:{ox:f2(t.ox),oy:f2(t.oy)},inside:inside(r,1),
+      cx:f2(r.left+r.width/2),cy:f2(r.top+r.height/2)});
+  }
+  rec('分辨率-宽度按缩放系数',rows.every(x=>Math.abs(x.w-x.expectW)<1.2),rows.map(x=>x.size+' '+x.w+'/'+x.expectW));
+  rec('分辨率-元素不出界',rows.every(x=>x.inside),rows.filter(x=>!x.inside).map(x=>x.size));
+  rec('分辨率-等比留边不拉伸',rows.every(x=>Math.abs(x.s-Math.min((+x.size.split('x')[0])/1280,(+x.size.split('x')[1])/800))<0.01),rows.map(x=>x.size+':s'+x.s));
+  obs('分辨率-实测',rows);
+
+  F.style.width='320px';F.style.height='240px';await sleep(150);await raf2();
+  setVal('#gsc',160);setVal('#ssc',180);setVal('#csc',180);await raf2();
+  const r=rect('#search-bar'),rc=rect('#clock');
+  rec('极端-超宽元素覆盖视口',r.left<=0.6&&r.right>=vw()-0.6,{l:f2(r.left),r:f2(r.right),w:f2(r.width),vp:vw()+'x'+vh()});
+  await drag('#search-bar',4000,0,10);
+  const rA=rect('#search-bar');
+  rec('极端-拖到一端贴左',Math.abs(rA.left)<1.5&&rA.right>=vw()-0.6,{l:f2(rA.left),r:f2(rA.right)});
+  await drag('#search-bar',-4000,0,10);
+  const rB=rect('#search-bar');
+  rec('极端-拖到另一端贴右',Math.abs(rB.right-vw())<1.5&&rB.left<=0.6,{l:f2(rB.left),r:f2(rB.right)});
+  obs('极端-320x240+160%+180%',{bar:{l:f2(r.left),t:f2(r.top),r:f2(r.right),b:f2(r.bottom),w:f2(r.width)},
+    clock:{l:f2(rc.left),t:f2(rc.top),r:f2(rc.right),b:f2(rc.bottom)},vp:vw()+'x'+vh(),
+    handle:el('#clock').className,tf:el('#search-bar').style.transform});
+  rec('极端-状态无NaN',!/NaN/.test(JSON.stringify(st())),f2(st().searchBar&&st().searchBar.posX));
+  F.style.width='1280px';F.style.height='800px';await sleep(150);await raf2();
+  setVal('#gsc',100);setVal('#ssc',100);setVal('#csc',100);await raf2();
+  rec('极端-缩小回100%后不出界',inside(rect('#search-bar'))&&inside(rect('#clock')),{bar:inside(rect('#search-bar')),clock:inside(rect('#clock')),w:f2(rect('#search-bar').width)});
+  obs('极端-恢复后仍溢出（大比例+大组件）',{overflowBeforeReset:true});
+}
+/* ── 6 背景 ── */
+function mkCanvas(w,h){
+  const c=D().createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');
+  const g=x.createLinearGradient(0,0,w,h);g.addColorStop(0,'#12203a');g.addColorStop(.5,'#3b2b58');g.addColorStop(1,'#0d2b2b');
+  x.fillStyle=g;x.fillRect(0,0,w,h);
+  const n=Math.max(12,Math.min(60,Math.round(w*h/400000)));
+  for(let i=0;i<n;i++){x.fillStyle='rgba(255,255,255,'+(0.02+Math.random()*0.06)+')';x.beginPath();x.arc(Math.random()*w,Math.random()*h,Math.max(3,Math.min(w,h)*0.07),0,6.3);x.fill()}
+  x.strokeStyle='rgba(180,220,255,.35)';x.lineWidth=Math.max(1,Math.min(w,h)/240);
+  for(let i=0;i<6;i++){x.beginPath();x.moveTo(0,h*i/6);x.lineTo(w,h*(i+0.6)/6);x.stroke()}
+  return c;
+}
+function idbInfo(id){return new Promise(res=>{
+  const rq=indexedDB.open('ntp-bg-store',2);rq.onerror=()=>res(null);
+  rq.onsuccess=()=>{const db=rq.result;let r;try{r=db.transaction('bgs','readonly').objectStore('bgs').get(id)}catch(e){db.close();return res(null)}
+    r.onsuccess=async()=>{const v=r.result;db.close();if(!v)return res(null);
+      try{const b=await createImageBitmap(v.data);res({type:v.type,bytes:v.data.size,w:b.width,h:b.height,ratio:f2(b.width/b.height)})}catch(e){res({type:v.type,bytes:v.data.size})}};
+    r.onerror=()=>{db.close();res(null)}}})}
+async function uploadBg(tag,w,h){
+  const c=mkCanvas(w,h);
+  const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',0.85));
+  const file=new (W().File)([blob],tag+'_'+w+'x'+h+'.jpg',{type:'image/jpeg'});
+  const dt=new (W().DataTransfer)();dt.items.add(file);
+  const inp=el('#bgc input[type=file]');inp.files=dt.files;
+  const prev=localStorage.getItem('ntp_active_bg');
+  const m0=mem();const t0=now();const lt=[];
+  let stop=false;const gaps=[];(async()=>{let last=performance.now();while(!stop){await raf();const t=performance.now();gaps.push(t-last);last=t}})();
+  let po=null;try{po=new (W().PerformanceObserver)(l=>{for(const e of l.getEntries())lt.push(Math.round(e.duration))});po.observe({entryTypes:['longtask']})}catch(e){}
+  inp.dispatchEvent(EV('change'));
+  const got=await waitFor(()=>{const v=localStorage.getItem('ntp_active_bg');return v&&v!==prev?v:null},30000);
+  const tActive=now()-t0;
+  await waitFor(()=>el('#bg-layer').style.backgroundImage!=='',6000);
+  await raf2();
+  const tPaint=now()-t0;const m1=mem();
+  stop=true;await sleep(30);
+  if(po)try{po.disconnect()}catch(e){}
+  const info=got?await idbInfo(got):null;
+  return{size:w+'x'+h,srcKB:Math.round(blob.size/1024),ok:!!got,tActive:f2(tActive),tPaint:f2(tPaint),longTasks:lt,
+    maxFrameGap:f2(Math.max.apply(null,gaps.concat([0]))),frames:gaps.length,
+    stored:info,storedKB:info?Math.round(info.bytes/1024):null,heapMB:m0&&m1?f2((m1.used-m0.used)/1048576):null};
+}
+async function tBg(){
+  await boot(1280,800,true);
+  const sizes=[[320,240],[1920,1080],[2560,1440],[3440,1440],[1080,2400],[3840,2160],[7680,4320]];
+  const rows=[];
+  for(const s of sizes){try{rows.push(await uploadBg('bg',s[0],s[1]))}catch(e){rows.push({size:s[0]+'x'+s[1],error:String(e&&e.message||e)})}}
+  rec('背景-全部尺寸应用成功',rows.every(r=>r.ok===true),rows.map(r=>r.size+':'+(r.ok?'ok':'fail')));
+  rec('背景-超大图压到2MP内',rows.filter(r=>r.stored&&r.stored.w).every(r=>r.stored.w*r.stored.h<=2073600+2000),rows.map(r=>r.size+'→'+(r.stored?r.stored.w+'x'+r.stored.h:'?')));
+  rec('背景-宽高比保持',rows.filter(r=>r.stored&&r.stored.w).every(r=>{const p=r.size.split('x').map(Number);return Math.abs((p[0]/p[1])-(r.stored.w/r.stored.h))<0.02}),rows.map(r=>r.size+'→'+r.stored.ratio));
+  const bs=getComputedStyle(el('#bg-layer')).backgroundSize;
+  obs('背景-尺寸矩阵',rows);
+  rec('背景-当前生效',!!localStorage.getItem('ntp_active_bg')&&el('#bg-layer').classList.contains('uploaded'),localStorage.getItem('ntp_active_bg'));
+
+  /* 切换两张背景的耗时 */
+  const items=D().querySelectorAll('.bg-item');
+  if(items.length>=2){
+    const before=el('#bg-layer').style.backgroundImage;
+    const t0=now();items[1].click();
+    await waitFor(()=>{const v=el('#bg-layer').style.backgroundImage;return v&&v!==before&&v.indexOf('url(')===0},4000);
+    await raf2();
+    obs('背景-切换耗时ms',f2(now()-t0));
+  }
+  /* 模板引用已删除背景的回退 */
+  el('#tpl-name').value='BG';el('#tpl-save').click();await sleep(60);
+  const delCount=D().querySelectorAll('.bg-del').length;
+  for(let i=0;i<delCount;i++){const b=D().querySelector('.bg-del');if(b){b.click();await sleep(120)}}
+  await sleep(200);
+  rec('背景-逐条删除清空',D().querySelectorAll('.bg-item').length===0&&localStorage.getItem('ntp_active_bg')===null,{left:D().querySelectorAll('.bg-item').length,active:localStorage.getItem('ntp_active_bg')});
+  D().querySelector('.tpl-item')&&D().querySelector('.tpl-item').click();
+  await sleep(150);
+  rec('模板-背景已删时退回默认',el('#bg-layer').style.backgroundImage==='',{bg:el('#bg-layer').style.backgroundImage});
+  obs('背景-删除后堆内存MB',mem());
+}
+/* ── 7 性能 ── */
+async function tPerf(){
+  await boot(1280,800);
+  const sw=el('#sw');const N=60;const t0=now();
+  for(let i=0;i<N;i++){sw.value=400+(i%300);sw.dispatchEvent(EV('input'));rect('#search-bar')}
+  const dt=now()-t0;
+  obs('性能-滑块连续输入',{n:N,totalMs:f2(dt),perMs:f2(dt/N)});
+  const b0=now();el('#gear-btn').click();el('#settings-panel').getBoundingClientRect();const openMs=now()-b0;
+  const b1=now();el('#gear-btn').click();el('#settings-panel').getBoundingClientRect();const closeMs=now()-b1;
+  obs('性能-面板开关ms',{open:f2(openMs),close:f2(closeMs)});
+  const frames=[];let last=now();
+  for(let i=0;i<30;i++){F.style.width=(900+i*20)+'px';F.style.height=(600+i*10)+'px';await raf();const t=now();frames.push(t-last);last=t}
+  obs('性能-连续resize',{frames:30,avgMs:f2(frames.reduce((a,b)=>a+b,0)/frames.length),maxMs:f2(Math.max.apply(null,frames)),over20:frames.filter(f=>f>20).length});
+  F.style.width='1280px';F.style.height='800px';await raf2();
+  obs('性能-堆内存MB',mem());
+}
+async function runRound(n){
+  ROUND=n;const t=now();
+  const seq=[['base',tBase],['snap',tSnap],['panel',tPanel],['volume',tVolume],['scale',tScale],['bg',tBg],['perf',tPerf]];
+  for(const [name,fn] of seq){try{await fn()}catch(e){rec('异常-'+name,false,{error:String(e&&e.stack||e)});try{F.src='about:blank';await sleep(200)}catch(_){}}}
+  obs('轮次-耗时与内存',{ms:f2(now()-t),heap:mem()});
+}
+(async function(){
+  const t=now();
+  for(let i=1;i<=3;i++){await runRound(i)}
+  const payload={rounds:R,totalMs:f2(now()-t),ua:navigator.userAgent,ts:new Date().toISOString()};
+  try{await fetch('/report',{method:'POST',body:JSON.stringify(payload)})}catch(e){}
+  document.title='DONE '+R.length;
+})();
+</script></body></html>

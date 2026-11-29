@@ -1,0 +1,71 @@
+<!doctype html><html><head><meta charset="utf-8"><title>probe</title>
+<style>html,body{margin:0;background:#111}#f{border:0;display:block}</style></head><body>
+<iframe id="f" width="1280" height="800"></iframe>
+<script>
+'use strict';
+const F=document.getElementById('f');const out={};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const now=()=>performance.now();
+const raf=()=>new Promise(r=>requestAnimationFrame(r));
+async function raf2(){await raf();await raf();}
+function W(){return F.contentWindow}function D(){return F.contentDocument}
+function el(s){return D().querySelector(s)}function rect(s){return el(s).getBoundingClientRect()}
+const f2=n=>Math.round(n*100)/100;
+function st(){try{return JSON.parse(localStorage.getItem('ntp_state')||'{}')}catch(e){return{}}}
+function PE(t,o){return new (W().PointerEvent)(t,Object.assign({bubbles:true,pointerId:5,isPrimary:true,button:0,buttons:1},o))}
+async function boot(w,h,fresh){
+  F.style.width=w+'px';F.style.height=h+'px';
+  if(fresh!==false){try{localStorage.clear()}catch(e){}try{F.src='about:blank'}catch(e){}await new Promise(r=>{const t=setTimeout(r,600);F.onload=()=>{clearTimeout(t);r()}});
+    await new Promise(res=>{const rq=indexedDB.deleteDatabase('ntp-bg-store');rq.onsuccess=rq.onerror=rq.onblocked=()=>res();setTimeout(res,800)});}
+  await new Promise(r=>{const t=setTimeout(r,8000);F.onload=()=>{clearTimeout(t);r()};F.src='/index.html?ts='+Date.now()+Math.random()});
+  await sleep(60);await raf2();
+}
+function stepDrag(sel,dx,dy,n){
+  const e=el(sel),b=e.querySelector('.drag-btn');const br=b.getBoundingClientRect();
+  const px=br.left+br.width/2,py=br.top+br.height/2;const rows=[];
+  b.dispatchEvent(PE('pointerdown',{clientX:px,clientY:py}));
+  for(let i=1;i<=n;i++){
+    D().dispatchEvent(PE('pointermove',{clientX:px+dx*i/n,clientY:py+dy*i/n}));
+    const r=e.getBoundingClientRect();
+    rows.push({i:+(i/n).toFixed(2),cx:f2(r.left+r.width/2),tf:e.style.transform});
+  }
+  D().dispatchEvent(PE('pointerup',{clientX:px+dx,clientY:py+dy}));
+  const r2=e.getBoundingClientRect();
+  return{btn:{l:f2(br.left),t:f2(br.top),w:f2(br.width),h:f2(br.height)},rows:rows,after:{cx:f2(r2.left+r2.width/2),tf:e.style.transform},state:st().searchBar};
+}
+(async function(){
+  try{
+    await boot(1280,800);
+    out.dragSmall=stepDrag('#search-bar',5,0,4);
+    await boot(1280,800);
+    out.dragLarge=stepDrag('#search-bar',300,0,4);
+    await boot(1280,800);
+    stepDrag('#clock',0,-3000,6);
+    out.handleTop={cls:el('#clock').className,rect:(function(r){return{l:f2(r.left),t:f2(r.top),b:f2(r.bottom)}})(rect('#clock'))};
+    stepDrag('#clock',0,3000,6);
+    out.handleBottom={cls:el('#clock').className,rect:(function(r){return{l:f2(r.left),t:f2(r.top),b:f2(r.bottom)}})(rect('#clock'))};
+    F.style.width='320px';F.style.height='240px';await sleep(150);await raf2();
+    stepDrag('#clock',0,3000,6);
+    out.handleTiny={cls:el('#clock').className,rect:(function(r){return{l:f2(r.left),t:f2(r.top),b:f2(r.bottom)}})(rect('#clock')),vp:[W().innerWidth,W().innerHeight]};
+
+    /* volume restore */
+    await boot(1280,800,true);
+    out.volFresh=el('#vol').value;
+    const s=st();s.videoVolume=0;s.volDef100=true;localStorage.setItem('ntp_state',JSON.stringify(s));
+    out.stateWritten=JSON.parse(localStorage.getItem('ntp_state')).videoVolume;
+    await boot(1280,800,false);
+    out.volRestored={slider:el('#vol').value,state:st().videoVolume,saved:JSON.parse(localStorage.getItem('ntp_state')||'{}').videoVolume};
+
+    /* resize drift */
+    await boot(1280,800,true);
+    const pct=()=>{const r=rect('#search-bar');return{x:f2((r.left+r.width/2)/W().innerWidth*100),y:f2((r.top+r.height/2)/W().innerHeight*100),w:f2(r.width)}};
+    out.resize={base:pct(),state0:st().searchBar};
+    F.style.width='1080px';F.style.height='2400px';await sleep(200);await raf2();
+    out.resize.portrait=pct();out.resize.statePortrait=st().searchBar;
+    F.style.width='1280px';F.style.height='800px';await sleep(200);await raf2();
+    out.resize.back=pct();out.resize.stateBack=st().searchBar;
+  }catch(e){out.error=String(e&&e.stack||e)}
+  await fetch('/probe',{method:'POST',body:JSON.stringify(out)});
+  document.title='PROBE DONE';
+})();
+</script></body></html>
