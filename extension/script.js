@@ -104,11 +104,23 @@
   // ?fresh=1：清掉本地存档后重载，用来查看「第一次打开」的效果
   (function () {
     try {
-      if (new URLSearchParams(location.search).get("fresh") === "1") {
-        localStorage.clear();
-        history.replaceState(null, "", location.pathname);
+      if (new URLSearchParams(location.search).get("fresh") !== "1") return;
+      localStorage.clear();
+      history.replaceState(null, "", location.pathname);
+      let done = false;
+      const go = () => {
+        if (done) return;
+        done = true;
         location.reload();
-      }
+      };
+      // 背景的图片/视频存在 IndexedDB，只清 localStorage 会留下孤儿记录
+      try {
+        const rq = indexedDB.deleteDatabase("ntp-bg-store");
+        rq.onsuccess = go;
+        rq.onerror = go;
+        rq.onblocked = go;
+      } catch (e) {}
+      setTimeout(go, 800); // 兜底：删库被别的标签页占着时也要能重载
     } catch (e) {}
   })();
 
@@ -637,7 +649,8 @@
   gear.addEventListener("click", () =>
     pn.classList.contains("open") ? cp() : op(),
   );
-  ov.addEventListener("click", cp);
+  // overlay 已 pointer-events:none（不吃指针），关闭由 document 点面板外 + Esc 负责，
+  // 这里不再给 overlay 挂 click（挂了也永远不会触发）
   function setCollapsed(t, collapsed) {
     t.classList.toggle("closed", collapsed);
     if (collapsed) {
@@ -1220,7 +1233,7 @@
   function autoSave() {
     _dirty = true;
     clearTimeout(_as);
-    _as = setTimeout(saveNow, 500);
+    _as = setTimeout(saveNow, 150); // 500ms 时关标签会丢，收窄窗口
   }
   function aTP(tpl) {
     Object.assign(state.searchBar, tpl.searchBar);

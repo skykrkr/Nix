@@ -16,7 +16,7 @@ async function drag(dx,dy,n){const e=el('#search-bar'),b=e.querySelector('.drag-
 (async function(){
   try{
     try{localStorage.clear()}catch(e){}
-    await new Promise(r=>{F.onload=r;F.src='/index.html?ts='+Date.now()});await sleep(300);await raf2();
+    await new Promise(r=>{F.onload=r;F.src='/extension/index.html?ts='+Date.now()});await sleep(300);await raf2();
     out.start=mem();
     for(let b=1;b<=6;b++){for(let i=0;i<200;i++)await drag((i%2?1:-1)*10,6,3);await sleep(150);out.batches.push({batch:b,heapKB:mem()})}
     out.end=mem();

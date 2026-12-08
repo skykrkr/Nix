@@ -1,1 +1,6 @@
 extension.zip
+
+# Pages 发布源由 tools/sync.py 从 extension/ 生成，不入库（CI 构建时现生成）
+docs/index.html
+docs/script.js
+docs/style.css

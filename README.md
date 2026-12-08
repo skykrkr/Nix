@@ -42,32 +42,39 @@
 ## 项目结构
 
 ```
-extension/    扩展源码，唯一编辑源
+extension/    扩展源码，唯一编辑源（预览也直接在它上面起服务）
 ├── index.html
 ├── script.js
 ├── style.css
 ├── manifest.json
 └── icons/
 
-demo/         与 extension 同源的三件套，可直接用浏览器打开
-docs/         GitHub Pages 在线自测页（由 tools/sync.py 生成）
+docs/         GitHub Pages 发布源（首页/脚本/样式由 CI 用 tools/sync.py 生成，不入库）
 reports/      历史压测报告
-nix-selftest/ 本地测试台（自测页 + 压力/内存/尺寸页），三件套由 sync.py 同步
+nix-selftest/ 本地测试台（自测 / 压力 / 内存 / 尺寸 / 探针五个页面）
 tools/        sync.py — 同步与一致性校验
 ```
 
 > 仓库里**不再提交**安装包 `extension.zip`；安装包统一在 [Releases](https://github.com/skykrkr/Nix/releases) 提供。
 
-## 同步与校验
+## 本地预览与自测
 
-`docs/`、`demo/`、`nix-selftest/` 的页面文件都是 `extension/` 的派生物，不要直接编辑：
+在仓库根起服务，预览和自测都用它：
 
 ```bash
-python3 tools/sync.py          # 重新生成 docs/、demo/、nix-selftest/
-python3 tools/sync.py --check  # 只校验，不一致返回非零
+python3 -m http.server 8787
+# 预览  http://127.0.0.1:8787/extension/index.html
+# 自测  http://127.0.0.1:8787/nix-selftest/__selftest.html
 ```
 
-Pages 部署前会自动执行 `--check`，漂移时构建失败。
+## 生成 Pages 发布源
+
+`docs/` 的三个页面文件（`index.html` / `script.js` / `style.css`）由 `tools/sync.py` 从 `extension/` 生成，**不入库**；部署 Pages 时 CI 会自动生成再上传。本地只在想预览 Pages 版时手动跑一次：
+
+```bash
+python3 tools/sync.py          # 生成 docs/
+python3 tools/sync.py --check  # 只校验磁盘上的 docs/ 是否与 extension/ 一致
+```
 
 ## 浏览器支持
 

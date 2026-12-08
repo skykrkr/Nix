@@ -6,7 +6,7 @@ const raf=()=>new Promise(r=>requestAnimationFrame(r));
 function W(){return F.contentWindow}function D(){return F.contentDocument}
 const out={imm:0,raf1:0,raf2:0,after50:0,worst:null};
 (async()=>{
-  F.src='/index.html?ts='+Date.now();
+  F.src='/extension/index.html?ts='+Date.now();
   await new Promise(r=>F.onload=r); await sleep(200); await raf(); await raf();
   const inside=()=>{const r=D().querySelector('#search-bar').getBoundingClientRect();
     return r.left>=-2&&r.top>=-2&&r.right<=W().innerWidth+2&&r.bottom<=W().innerHeight+2};

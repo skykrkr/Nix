@@ -26,7 +26,7 @@ async function boot(w,h,fresh){
   if(fresh!==false){try{localStorage.clear()}catch(e){}try{F.src='about:blank'}catch(e){}
     await new Promise(r=>{const t=setTimeout(r,700);F.onload=()=>{clearTimeout(t);r()}});
     await idbClear();}
-  await new Promise(r=>{const t=setTimeout(r,9000);F.onload=()=>{clearTimeout(t);r()};F.src='/index.html?ts='+Date.now()+'-'+Math.random().toString(36).slice(2)});
+  await new Promise(r=>{const t=setTimeout(r,9000);F.onload=()=>{clearTimeout(t);r()};F.src='/extension/index.html?ts='+Date.now()+'-'+Math.random().toString(36).slice(2)});
   await sleep(50);await raf2();
 }
 function PE(t,o){return new (W().PointerEvent)(t,Object.assign({bubbles:true,pointerId:77,isPrimary:true,button:0,buttons:1},o))}
