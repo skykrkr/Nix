@@ -19,6 +19,7 @@ try{localStorage.getItem('__probe');}catch(e){
 </script>"""
 
 COPIES = [("script.js", DOCS), ("style.css", DOCS)]
+ICON_SRC, ICON_DST = EXT / "icons", DOCS / "icons"
 
 
 def docs_index() -> str:
@@ -31,11 +32,26 @@ def docs_index() -> str:
     return html.replace(tag, inject, 1)
 
 
+def icon_files():
+    return sorted(f for f in ICON_SRC.iterdir() if f.is_file())
+
+
+def sync_icons():
+    """extension/icons → docs/icons（Pages 页的 favicon 靠它，缺了就 404）"""
+    ICON_DST.mkdir(parents=True, exist_ok=True)
+    for f in icon_files():
+        (ICON_DST / f.name).write_bytes(f.read_bytes())
+
+
 def problems():
     out = []
     for name, d in COPIES:
         if (EXT / name).read_bytes() != (d / name).read_bytes():
             out.append(str((d / name).relative_to(ROOT)))
+    for f in icon_files():
+        target = ICON_DST / f.name
+        if not target.exists() or target.read_bytes() != f.read_bytes():
+            out.append(str(target.relative_to(ROOT)))
     if docs_index() != (DOCS / "index.html").read_text(encoding="utf-8"):
         out.append("docs/index.html")
     return out
@@ -55,6 +71,7 @@ def main() -> int:
     for name, d in COPIES:
         (d / name).write_bytes((EXT / name).read_bytes())
     (DOCS / "index.html").write_text(docs_index(), encoding="utf-8")
+    sync_icons()
     print("synced docs/ from extension/")
     return 0
 

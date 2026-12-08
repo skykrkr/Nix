@@ -9,6 +9,7 @@
 - 删掉 `demo/`：它只是 `extension/` 的副本，预览改为在仓库根起服务，直接看 `extension/index.html`。
 - 测试台 `nix-selftest/` 不再存三件套与图标的副本，五个测试页直接加载 `/extension/index.html`。
 - `docs/` 的首页 / 脚本 / 样式不再入库，改由 Pages 构建时用 `tools/sync.py` 现生成。
+- `docs/` 现在连 `icons/` 一起生成：Pages 自测页的 favicon 以前一直 404，现在正常。
 - 入库文件从 34 个减到 22 个；改一处源码时工作区只有 1 个改动。
 
 ### 🐞 修复
